@@ -1,11 +1,42 @@
 import os
+import sys
+from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
 
-raw_url = os.getenv("DATABASE_URL", "").strip()
+def _cargar_env():
+    candidatos = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidatos.extend([
+            exe_dir / ".env",
+            exe_dir.parent / ".env",
+            exe_dir.parent.parent / ".env",
+        ])
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidatos.append(Path(meipass) / ".env")
+    aqui = Path(__file__).resolve().parent
+    candidatos.extend([
+        aqui / ".env",
+        aqui.parent / ".env",
+    ])
+    for ruta in candidatos:
+        if ruta.is_file():
+            load_dotenv(ruta, override=False)
+
+
+_cargar_env()
+
+DEFAULT_DATABASE_URL = (
+    "postgresql://neondb_owner:npg_JqFm6HldOtT2@"
+    "ep-withered-block-bddubl3t-pooler.c-8.us-east-2.aws.neon.tech/"
+    "neondb?sslmode=require&channel_binding=require"
+)
+
+raw_url = (os.getenv("DATABASE_URL") or DEFAULT_DATABASE_URL).strip()
 if not raw_url:
     raise RuntimeError("Falta configurar DATABASE_URL en el entorno o en .env")
 

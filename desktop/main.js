@@ -1,9 +1,12 @@
 const { app, BrowserWindow, Menu, ipcMain, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
+const { spawn } = require("child_process");
+const http = require("http");
 const path = require("path");
 
 const isDev = !app.isPackaged;
 let mainWindow = null;
+let backendProcess = null;
 
 // Si el updater falla en la comprobación automática de arranque (p. ej. sin
 // configuración de publicación) no molestamos al usuario; solo se informa de
@@ -15,6 +18,72 @@ autoUpdater.autoInstallOnAppQuit = true;
 
 function getIconPath() {
   return path.join(__dirname, "assets", process.platform === "win32" ? "icon.ico" : "icon.png");
+}
+
+function getBackendExecutable() {
+  if (isDev) {
+    return path.join(__dirname, "..", "backend", "dist", "panel-dec-backend", "panel-dec-backend.exe");
+  }
+  return path.join(process.resourcesPath, "backend", "panel-dec-backend.exe");
+}
+
+function waitForBackend(timeoutMs = 15000) {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const check = () => {
+      const req = http.get("http://127.0.0.1:8000/health", (res) => {
+        res.resume();
+        if (res.statusCode === 200) return resolve(true);
+        retry();
+      });
+
+      req.on("error", retry);
+      req.setTimeout(800, () => {
+        req.destroy();
+        retry();
+      });
+
+      function retry() {
+        if (Date.now() - start >= timeoutMs) return resolve(false);
+        setTimeout(check, 250);
+      }
+    };
+    check();
+  });
+}
+
+function startBackend() {
+  if (backendProcess) return;
+  const exePath = getBackendExecutable();
+  const exeDir = path.dirname(exePath);
+
+  // Si quieres fijar la URL de tu base de datos en la nube directamente aquí,
+  // reemplaza el fallback por tu cadena real o pásala desde el entorno del SO.
+  const backendEnv = {
+    ...process.env,
+    PANEL_DEC_HOST: process.env.PANEL_DEC_HOST || "127.0.0.1",
+    PANEL_DEC_PORT: process.env.PANEL_DEC_PORT || "8000",
+    ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
+  };
+
+  backendProcess = spawn(exePath, [], {
+    cwd: exeDir,
+    env: backendEnv,
+    windowsHide: true,
+    stdio: "ignore",
+  });
+
+  backendProcess.on("exit", () => {
+    backendProcess = null;
+  });
+}
+
+function stopBackend() {
+  if (!backendProcess) return;
+  try {
+    backendProcess.kill();
+  } catch (_) { }
+  backendProcess = null;
 }
 
 function send(channel, payload) {
@@ -178,8 +247,10 @@ if (!gotTheLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     Menu.setApplicationMenu(null); // sin "File Edit View Window"
+    startBackend();
+    await waitForBackend();
     createMainWindow();
     setupAutoUpdater();
 
@@ -189,6 +260,15 @@ if (!gotTheLock) {
   });
 }
 
+app.on("before-quit", () => {
+  stopBackend();
+});
+
+app.on("will-quit", () => {
+  stopBackend();
+});
+
 app.on("window-all-closed", () => {
+  stopBackend();
   if (process.platform !== "darwin") app.quit();
 });

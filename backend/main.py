@@ -4,7 +4,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from db import Base, engine, get_db
@@ -392,7 +391,6 @@ def get_state(db: Session = Depends(get_db)):
             totales_por_mapa[f.mapa_id][mid]["a"] += a_val
             totales_por_mapa[f.mapa_id][mid]["f"] += f_val
 
-    # Balance de deudas por miembro
     debt_balance: dict[str, dict[str, int]] = {}
     for m in members:
         debt_balance[m.nombre] = {"s": 0, "a": 0, "f": 0}
@@ -424,8 +422,6 @@ def get_state(db: Session = Depends(get_db)):
     for m in members:
         d_rec = disc_by_name.get(m.nombre.lower())
         p_rec = perm_by_name.get(m.nombre.lower())
-        perms_selected = parse_csv_list(d_rec.notas if d_rec and not m.permisos else m.permisos)
-        # Preferimos permisos guardados en Miembro.permisos si existen
         raw_perms = m.permisos or ""
         perms_list = parse_csv_list(raw_perms)
         d_list.append({
@@ -972,3 +968,12 @@ def repair_system(db: Session = Depends(get_db)):
         ensure_member_records(db, m.nombre)
     db.commit()
     return {"ok": True, "data": []}
+
+
+if __name__ == "__main__":
+    import os
+    import uvicorn
+
+    host = os.getenv("PANEL_DEC_HOST", "127.0.0.1")
+    port = int(os.getenv("PANEL_DEC_PORT", "8000"))
+    uvicorn.run(app, host=host, port=port, reload=False, log_level="info")
