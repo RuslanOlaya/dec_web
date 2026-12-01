@@ -17,6 +17,7 @@ __pycache__/
 # Archivos de entorno, logs y temporales del sistema
 .env
 .env.*
+!.env.example
 *.log
 npm-debug.log*
 yarn-debug.log*

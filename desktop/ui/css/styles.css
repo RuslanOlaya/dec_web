@@ -363,6 +363,71 @@ main {
     background: linear-gradient(90deg, var(--ac), #34a853);
 }
 
+.update-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    margin: -4px 0 20px;
+    border: 1px solid rgba(26, 115, 232, .24);
+    border-left: 4px solid var(--ac);
+    border-radius: var(--radius);
+    background: linear-gradient(110deg, var(--ac-soft), var(--surface) 72%);
+    box-shadow: var(--shadow);
+}
+
+.update-banner.error {
+    border-color: rgba(179, 38, 30, .28);
+    border-left-color: var(--er);
+    background: linear-gradient(110deg, var(--er-soft), var(--surface) 72%);
+}
+
+.update-banner-copy {
+    display: grid;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+}
+
+.update-banner-copy > strong {
+    color: var(--tx);
+    font-size: .98rem;
+}
+
+.update-banner-copy > span {
+    color: var(--mu);
+    overflow-wrap: anywhere;
+    font-size: .88rem;
+}
+
+.update-progress {
+    width: min(100%, 520px);
+    height: 7px;
+    margin-top: 7px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--bg3);
+}
+
+.update-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--ac), #34a853);
+    transition: width .25s ease;
+}
+
+.update-progress.indeterminate > span {
+    width: 35% !important;
+    animation: update-progress 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes update-progress {
+    from { transform: translateX(0); }
+    to { transform: translateX(185%); }
+}
+
 .eyebrow {
     color: var(--mu);
     font-size: .75rem;
@@ -788,6 +853,54 @@ th.n {
     font-size: 1.24rem;
 }
 
+.confirm-dialog {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.confirm-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ac-soft);
+    color: var(--ac-text);
+    border: 1px solid rgba(26, 115, 232, .18);
+    font-size: 1.35rem;
+    font-weight: 800;
+}
+
+.confirm-icon.danger {
+    background: var(--er-soft);
+    color: var(--er);
+    border-color: rgba(179, 38, 30, .16);
+}
+
+.confirm-copy h3 {
+    margin: 2px 0 6px;
+}
+
+.confirm-copy p {
+    margin: 0;
+    color: var(--mu);
+    line-height: 1.55;
+}
+
+.confirm-actions {
+    margin-top: 22px;
+    padding-top: 14px;
+    border-top: 1px solid var(--bd);
+}
+
+.confirm-actions .btn.r {
+    background: var(--er);
+    color: #fff;
+}
+
 .g2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1101,6 +1214,17 @@ th.n {
 
     .page-heading h1 {
         font-size: 1.42rem;
+    }
+
+    .update-banner {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 16px;
+    }
+
+    .update-banner > .btn {
+        width: 100%;
     }
 
     .eyebrow {

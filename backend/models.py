@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
-from db import Base
+try:
+    from .db import Base
+except ImportError:
+    from db import Base
 
 
 def utc_now():

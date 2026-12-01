@@ -1,6 +1,6 @@
 {
   "name": "panel-dec",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Panel de administración División Especial Cerberus",
   "main": "main.js",
   "scripts": {
@@ -29,12 +29,16 @@
       "ui/**/*",
       "assets/**/*"
     ],
+    "electronLanguages": [
+      "es"
+    ],
     "extraResources": [
       {
         "from": "../backend/dist/panel-dec-backend",
         "to": "backend"
       }
     ],
+    "compression": "maximum",
     "publish": [
       {
         "provider": "github",

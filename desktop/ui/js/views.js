@@ -1,5 +1,5 @@
 const tbl = (h, r, empty, id = '') => r.length
-    ? `<div class="tw" role="region" aria-label="Registros"><table${id ? ` id="${esc(id)}"` : ''}><thead><tr>${h.map(x => `<th class="${x[0] === '#' ? 'n' : ''}">${esc(x.replace(/^#/, ''))}</th>`).join('')}</tr></thead><tbody>${r.join('')}</tbody></table></div>`
+    ? `<div class="tw" role="region" aria-label="Registros"><table${id ? ` id="${esc(id)}"    ` : ''}><thead><tr>${h.map(x => `<th class="${x[0] === '#' ? 'n' : ''}">${esc(x.replace(/^#/, ''))}</th>`).join('')}</tr></thead><tbody>${r.join('')}</tbody></table></div>`
     : `<div class="empty">${empty}</div>`;
 
 const hit = (...v) => !q || v.join(' ').toLowerCase().includes(q.toLowerCase());
@@ -481,12 +481,18 @@ const views = {
         <td>${esc(m.nombre)}</td>
         <td>${esc(m.inicio || '—')}</td>
         <td>${tag(m.estado, m.estado === 'Activo' ? 'ok' : '')}</td>
+        <td>
+          <div class="row-actions">
+            <button class="btn g s" data-do="emap" data-i="${esc(m.id)}">Editar</button>
+            <button class="btn r s" data-do="dmap" data-i="${esc(m.id)}">Eliminar</button>
+          </div>
+        </td>
       </tr>`);
         return `
       <h2>Mapas</h2>
       <p class="mu">Mapa actual: <strong>${esc(D.mapa ? D.mapa.nombre : 'Sin mapa activo')}</strong>. Iniciar otro mapa reinicia los contadores del resumen sin borrar el historial.</p>
       <div class="bar"><button class="btn" data-do="nmap">+ Iniciar nuevo mapa</button></div>
-      ${tbl(['Mapa', 'Fecha de inicio', 'Estado'], maps, 'Sin mapas')}
+      ${tbl(['Mapa', 'Fecha de inicio', 'Estado', 'Acciones'], maps, 'Sin mapas')}
       <h2 style="margin-top:24px">Mantenimiento</h2>
       <p class="mu">Verifica formatos, fórmulas, IDs y consistencia de registros.</p>
       <button class="btn" data-do="rp">Diagnosticar y reparar</button>

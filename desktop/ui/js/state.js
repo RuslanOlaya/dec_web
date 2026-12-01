@@ -132,6 +132,8 @@ function call(a, p, opts = {}) {
         setDisc: { path: '/api/control/discipline', method: 'PUT' },
         setPerm: { path: '/api/control/permission', method: 'PUT' },
         newMap: { path: '/api/maps', method: 'POST' },
+        updateMap: { path: '/api/maps', method: 'PUT' },
+        deleteMap: { path: '/api/maps', method: 'DELETE' },
         repair: { path: '/api/repair', method: 'POST' }
     };
 
@@ -364,20 +366,38 @@ async function act(a, p, opts = {}) {
 
     let r = await call(a, p);
     if (!r.ok && r.error && r.error.startsWith('RETURN:')) {
-        const keep = confirm(
+        const keep = await confirmDialog(
+            'Miembro con historial',
             r.error.slice(7) +
-            '\n\nAceptar: conservarlo. Cancelar: eliminar todos los farmeos de todos los mapas y sus abonos automáticos asociados.'
+                '\n\nPuedes conservar el historial o eliminar todos los farmeos y abonos asociados.',
+            { confirmText: 'Conservar historial', cancelText: 'Eliminar historial', danger: false }
         );
-        if (!keep && !confirm('¿Confirmas eliminar permanentemente todos los farmeos y abonos automáticos asociados a este Discord ID?')) {
+        if (!keep) {
+            const removeConfirmed = await confirmDialog(
+                'Confirmar eliminación permanente',
+                'Se eliminarán permanentemente todos los farmeos y abonos automáticos asociados a este Discord ID.',
+                { confirmText: 'Eliminar permanentemente', cancelText: 'Cancelar', danger: true }
+            );
+        if (!removeConfirmed) {
             if (prevSnapshot) { D = JSON.parse(prevSnapshot); render(); }
             return false;
+        }
         }
         p.historyChoice = keep ? 'keep' : 'clear';
         r = await call(a, p);
     }
-    if (!r.ok && r.error && r.error.startsWith('DUP:') && confirm(r.error.slice(4) + '\n¿Guardar de todos modos?')) {
-        p.force = 1;
-        r = await call(a, p);
+    if (!r.ok && r.error && r.error.startsWith('DUP:')) {
+        const forceSave = await confirmDialog(
+            'Dato duplicado',
+            r.error.slice(4) + '\n¿Guardar de todos modos?',
+            { confirmText: 'Guardar de todos modos', cancelText: 'Cancelar', danger: true }
+        );
+        if (forceSave) {
+            p.force = 1;
+            r = await call(a, p);
+        } else {
+            r = { ok: false, error: 'Operación cancelada.' };
+        }
     }
     if (!r.ok) {
         if (prevSnapshot) {

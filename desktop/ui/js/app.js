@@ -38,34 +38,88 @@ let updState = {
 
 const UPD_LABELS = {
     checking: () => 'Buscando actualizaciones…',
-    available: s => `Versión ${s.version} disponible`,
+    available: s => s.version ? `Versión ${s.version} disponible` : 'Hay una actualización disponible',
     'not-available': () => 'Ya tienes la última versión',
     downloading: s => `Descargando… ${s.percent}%`,
-    downloaded: s => `Versión ${s.version} lista para instalar`
+    downloaded: s => `Versión ${s.version} descargada`,
+    installing: () => 'Instalando la actualización y reiniciando…'
 };
+
+let updateToastShown = false;
+
+function updateProgressHtml() {
+    const percent = Math.max(0, Math.min(100, Number(updState.percent) || 0));
+    return `<div class="update-progress" role="progressbar" aria-label="Progreso de actualización" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+      <span style="width:${percent}%"></span>
+    </div>`;
+}
+
+function updateBannerHtml() {
+    if (!desk || ['idle', 'not-available'].includes(updState.state)) return '';
+
+    let title = 'Actualización';
+    let action = '';
+    let progress = '';
+    if (updState.state === 'available') {
+        title = 'Actualización pendiente';
+        action = '<button type="button" class="btn" data-do="updUpdate">Actualizar ahora</button>';
+    } else if (updState.state === 'downloading' || updState.state === 'checking') {
+        title = updState.state === 'checking' ? 'Buscando actualizaciones…' : 'Descargando actualización';
+        progress = updState.state === 'checking'
+            ? '<div class="update-progress indeterminate" aria-hidden="true"><span></span></div>'
+            : updateProgressHtml();
+    } else if (updState.state === 'downloaded' || updState.state === 'installing') {
+        title = updState.state === 'installing'
+            ? 'Reiniciando para completar la actualización'
+            : 'Actualización lista';
+        progress = updateProgressHtml();
+    } else if (updState.state === 'error') {
+        title = 'No se pudo actualizar';
+        action = '<button type="button" class="btn g" data-do="updCheck">Reintentar</button>';
+    }
+
+    return `<section class="update-banner ${updState.state === 'error' ? 'error' : ''}" role="status" aria-live="polite">
+      <div class="update-banner-copy">
+        <strong>${esc(title)}</strong>
+        <span>${esc(updState.message || (updState.version ? `Versión ${updState.version}` : ''))}</span>
+        ${progress}
+      </div>
+      ${action}
+    </section>`;
+}
 
 function updaterHtml() {
     if (!desk) return '';
-    const canDownload = updState.state === 'available';
-    const canInstall = updState.state === 'downloaded';
-    const isBusy = updState.state === 'checking' || updState.state === 'downloading';
+    const isBusy = ['checking', 'downloading', 'downloaded', 'installing'].includes(updState.state);
 
     return `
+      <section id="updater-tools">
       <h2 style="margin-top:24px">Actualizaciones</h2>
       <p class="mu">Versión instalada: <strong>${esc(updState.appVersion || 'N/D')}</strong></p>
       <p class="mu">Estado: <strong>${esc(updState.message)}</strong></p>
       <div class="bar">
         <button type="button" class="btn g" data-do="updCheck" ${isBusy ? 'disabled' : ''}>Buscar actualizaciones</button>
-        ${canDownload ? '<button type="button" class="btn" data-do="updDownload">Descargar</button>' : ''}
-        ${canInstall ? '<button type="button" class="btn" data-do="updInstall">Reiniciar e instalar</button>' : ''}
-      </div>`;
+        ${updState.state === 'available' ? '<button type="button" class="btn" data-do="updUpdate">Actualizar ahora</button>' : ''}
+      </div>
+      </section>`;
 }
 
-if (typeof views !== 'undefined' && typeof views.herr === 'function') {
-    const baseHerr = views.herr;
-    views.herr = function () {
-        return baseHerr() + updaterHtml();
-    };
+function refreshUpdaterUi() {
+    const shell = $('#main .page-shell');
+    if (!shell) return;
+
+    const banner = shell.querySelector('.update-banner');
+    const bannerHtml = updateBannerHtml();
+    if (banner) {
+        if (bannerHtml) banner.outerHTML = bannerHtml;
+        else banner.remove();
+    } else if (bannerHtml) {
+        const heading = shell.querySelector('.page-heading');
+        if (heading) heading.insertAdjacentHTML('afterend', bannerHtml);
+    }
+
+    const tools = shell.querySelector('#updater-tools');
+    if (tools) tools.outerHTML = updaterHtml();
 }
 
 // views.herr viene de views.js; le añadimos la sección de actualizaciones
@@ -83,9 +137,11 @@ if (desk) {
     }
 
     if (desk.updater && desk.updater.onStatus) {
+        let receivedStatusEvent = false;
         desk.updater.onStatus(info => {
             const st = info && info.status;
             if (!st) return;
+            receivedStatusEvent = true;
             updState = Object.assign({}, updState, {
                 state: st,
                 version: info.version || updState.version,
@@ -95,12 +151,33 @@ if (desk) {
                 ? (info.message || 'Error al buscar actualizaciones')
                 : (UPD_LABELS[st] ? UPD_LABELS[st](updState) : st);
 
-            if (st === 'available') toast(`Nueva versión ${info.version} disponible en Herramientas`, 'ok');
-            else if (st === 'downloaded') toast(`Versión ${info.version} descargada. Lista para instalar`, 'ok');
-            else if (st === 'error') toast(updState.message, 'er');
+            if (st === 'available' && !updateToastShown) {
+                updateToastShown = true;
+                toast(`Actualización pendiente${info.version ? `: versión ${info.version}` : ''}`, 'ok');
+            }
 
-            if (tab === 'herr') render();
+            refreshUpdaterUi();
         });
+        if (desk.updater.getStatus) {
+            desk.updater.getStatus().then(info => {
+                if (!receivedStatusEvent && info && info.status && info.status !== 'idle') {
+                    const st = info.status;
+                    updState = Object.assign({}, updState, {
+                        state: st,
+                        version: info.version || '',
+                        percent: Number(info.percent) || 0
+                    });
+                    updState.message = st === 'error'
+                        ? (info.message || 'Error al buscar actualizaciones')
+                        : (UPD_LABELS[st] ? UPD_LABELS[st](updState) : st);
+                    if (st === 'available' && !updateToastShown) {
+                        updateToastShown = true;
+                        toast(`Actualización pendiente${info.version ? `: versión ${info.version}` : ''}`, 'ok');
+                    }
+                    refreshUpdaterUi();
+                }
+            }).catch(err => console.error('No se pudo leer el estado del actualizador:', err));
+        }
     }
 
     // Controles de la barra de título
@@ -250,6 +327,7 @@ function render() {
               <button class="btn g s" data-do="rl" title="Recargar datos">↻ Recargar</button>
             </div>
           </header>
+          ${updateBannerHtml()}
           ${viewHtml}
         </div>`;
         applyMobileLabels(m);
@@ -415,18 +493,29 @@ document.addEventListener('click', async e => {
     if (k === 'di') return discForm((D.d || []).find(x => x.nombre === n));
     if (k === 'pe') return permForm((D.p || []).find(x => x.nombre === n));
     if (k === 'nmap') return mapForm();
+    if (k === 'emap') return mapForm(row(D.mapas, i));
 
     t.disabled = true;
     try {
-        if (k === 'updCheck' || k === 'updDownload' || k === 'updInstall') {
-            const fn = { updCheck: 'check', updDownload: 'download', updInstall: 'install' }[k];
+        if (k === 'updCheck' || k === 'updUpdate') {
+            const fn = { updCheck: 'check', updUpdate: 'download' }[k];
             const r = desk && desk.updater ? await desk.updater[fn]() : null;
             if (r && r.ok === false) toast(r.reason || 'No se pudo completar la operación', 'er');
-        } else if (k === 'rm' && confirm(`¿Sacar a "${n}" del roster?\nSu historial no se borrará. Si reingresa con el mismo Discord ID podrás elegir conservarlo o eliminarlo.`)) {
-            await act('removeMember', { nombre: n, id: discordId });
+        } else if (k === 'rm') {
+            const accepted = await confirmDialog(
+                'Dar de baja al miembro',
+                `¿Sacar a "${n}" del roster?\nSu historial no se borrará.`,
+                { confirmText: 'Dar de baja', cancelText: 'Cancelar', danger: true }
+            );
+            if (accepted) await act('removeMember', { nombre: n, id: discordId });
         } else if (k === 'df') {
             const x = row(D.f, i);
-            if (x && confirm(`¿Eliminar el farmeo de ${x.nombre}?\nSi generó un abono de deuda, también se elimina.`)) {
+            const accepted = x ? await confirmDialog(
+                'Eliminar farmeo',
+                `¿Eliminar el farmeo de ${x.nombre}?\nSi generó un abono de deuda, también se elimina.`,
+                { confirmText: 'Eliminar farmeo', cancelText: 'Mantener', danger: true }
+            ) : false;
+            if (accepted) {
                 await act('delFarm', { id: x.id || '', row: x.row, orig: x.nombre });
             }
         } else if (k === 'ok' || k === 'no') {
@@ -441,15 +530,33 @@ document.addEventListener('click', async e => {
             }
         } else if (k === 'dv') {
             const x = findVeh(i);
-            const targetLabel = x && x.dueno ? `${x.nombre}" de ${x.dueno}` : `${x ? x.nombre : ''}"`;
-            if (x && confirm(`¿Eliminar "${targetLabel}?`)) {
+            const targetLabel = x && x.dueno ? `${x.nombre} de ${x.dueno}` : (x ? x.nombre : '');
+            const accepted = x ? await confirmDialog(
+                'Eliminar vehículo',
+                `¿Eliminar "${targetLabel}"? Esta acción no se puede deshacer.`,
+                { confirmText: 'Eliminar vehículo', cancelText: 'Cancelar', danger: true }
+            ) : false;
+            if (accepted) {
                 await act('delVehicle', { id: x.id || '', row: x.row });
             }
         } else if (k === 'dd') {
             const x = row(D.de, i);
-            if (x && confirm('¿Eliminar este movimiento de deuda?')) {
+            const accepted = x ? await confirmDialog(
+                'Eliminar movimiento',
+                '¿Eliminar este movimiento de deuda?',
+                { confirmText: 'Eliminar movimiento', cancelText: 'Cancelar', danger: true }
+            ) : false;
+            if (accepted) {
                 await act('delDebt', { row: x.row, orig: x.nombre });
             }
+        } else if (k === 'dmap') {
+            const x = row(D.mapas, i);
+            const accepted = x ? await confirmDialog(
+                'Eliminar mapa',
+                `¿Eliminar el mapa "${x.nombre}"?\nSolo se permite si no tiene farmeos ni vehículos asociados.`,
+                { confirmText: 'Eliminar mapa', cancelText: 'Cancelar', danger: true }
+            ) : false;
+            if (accepted) await act('deleteMap', { id: x.id });
         } else if (k === 'rp') {
             if (!requireAdminActor()) return;
             const r = await call('repair');

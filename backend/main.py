@@ -6,17 +6,30 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-from db import Base, engine, get_db
-from models import (
-    Auditoria,
-    Deuda,
-    Disciplina,
-    Farmeo,
-    Mapa,
-    Miembro,
-    Permiso,
-    Vehiculo,
-)
+try:
+    from .db import Base, engine, get_db
+    from .models import (
+        Auditoria,
+        Deuda,
+        Disciplina,
+        Farmeo,
+        Mapa,
+        Miembro,
+        Permiso,
+        Vehiculo,
+    )
+except ImportError:
+    from db import Base, engine, get_db
+    from models import (
+        Auditoria,
+        Deuda,
+        Disciplina,
+        Farmeo,
+        Mapa,
+        Miembro,
+        Permiso,
+        Vehiculo,
+    )
 
 Base.metadata.create_all(bind=engine)
 
@@ -24,8 +37,12 @@ app = FastAPI(title="Panel DEC API", version="1.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "null",
+    ],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -218,6 +235,17 @@ class MapCreateIn(ActorMixin):
     nombre: str = Field(..., min_length=1)
 
 
+class MapUpdateIn(ActorMixin):
+    id: str = Field(..., min_length=1)
+    nombre: str = Field(..., min_length=1)
+    inicio: Optional[str] = None
+    estado: str = "Activo"
+
+
+class MapDeleteIn(ActorMixin):
+    id: str = Field(..., min_length=1)
+
+
 class MemberCreateIn(ActorMixin):
     nombre: str = Field(..., min_length=1)
     id: str = Field(..., min_length=1)
@@ -341,6 +369,10 @@ class PermissionIn(ActorMixin):
     nombre: str = Field(..., min_length=1)
     ini: str = ""
     fin: str = ""
+
+
+class RepairIn(ActorMixin):
+    pass
 
 
 # --- Rutas ---
@@ -564,6 +596,57 @@ def create_map(payload: MapCreateIn, db: Session = Depends(get_db)):
     return {"ok": True, "data": f"Mapa '{name}' activado."}
 
 
+@app.put("/api/maps")
+def update_map(payload: MapUpdateIn, db: Session = Depends(get_db)):
+    actor = assert_admin_actor(db, payload.actor_str(), "Mapas", "Editar mapa")
+    mapa = db.query(Mapa).filter(Mapa.id == payload.id.strip()).first()
+    if not mapa:
+        raise HTTPException(status_code=404, detail="Mapa no encontrado.")
+
+    name = payload.nombre.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="El nombre del mapa es obligatorio.")
+
+    estado = payload.estado.strip()
+    if estado not in {"Activo", "Cerrado"}:
+        raise HTTPException(status_code=400, detail="Estado de mapa inválido.")
+
+    if estado == "Activo":
+        for existing in db.query(Mapa).all():
+            if existing.id != mapa.id:
+                existing.estado = "Cerrado"
+    mapa.nombre = name
+    mapa.estado = estado
+    if payload.inicio is not None:
+        mapa.fecha_inicio = payload.inicio.strip()
+
+    log_audit(db, actor, "Mapas", "Editar mapa", f"Mapa actualizado: {name} ({estado})")
+    db.commit()
+    return {"ok": True, "data": f"Mapa '{name}' actualizado."}
+
+
+@app.delete("/api/maps")
+def delete_map(payload: MapDeleteIn, db: Session = Depends(get_db)):
+    actor = assert_admin_actor(db, payload.actor_str(), "Mapas", "Eliminar mapa")
+    mapa = db.query(Mapa).filter(Mapa.id == payload.id.strip()).first()
+    if not mapa:
+        raise HTTPException(status_code=404, detail="Mapa no encontrado.")
+
+    farm_count = db.query(Farmeo).filter(Farmeo.mapa_id == mapa.id).count()
+    vehicle_count = db.query(Vehiculo).filter(Vehiculo.mapa_id == mapa.id).count()
+    if farm_count or vehicle_count:
+        raise HTTPException(
+            status_code=400,
+            detail="No puedes eliminar un mapa que tiene farmeos o vehículos asociados.",
+        )
+
+    name = mapa.nombre
+    db.delete(mapa)
+    log_audit(db, actor, "Mapas", "Eliminar mapa", f"Mapa eliminado: {name}")
+    db.commit()
+    return {"ok": True, "data": f"Mapa '{name}' eliminado."}
+
+
 @app.post("/api/members")
 def add_member(payload: MemberCreateIn, db: Session = Depends(get_db)):
     actor = assert_admin_actor(db, payload.actor_str(), "Miembros", "Agregar miembro")
@@ -639,6 +722,18 @@ def edit_member(payload: MemberEditIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Rango inválido.")
 
     old_nick = member.nombre
+    dup_name = (
+        db.query(Miembro)
+        .filter(
+            Miembro.activo.is_(True),
+            Miembro.nombre.ilike(new_nick),
+            Miembro.id != member.id,
+        )
+        .first()
+    )
+    if dup_name:
+        raise HTTPException(status_code=400, detail=f"Ya existe un miembro activo llamado '{dup_name.nombre}'.")
+
     member.nombre = new_nick
     member.alias = (payload.alias or new_nick).strip()
     member.rango = new_rango
@@ -652,11 +747,22 @@ def edit_member(payload: MemberEditIn, db: Session = Depends(get_db)):
             f.miembro = new_nick
         for d in db.query(Deuda).filter(Deuda.miembro == old_nick).all():
             d.miembro = new_nick
-        for disc in db.query(Disciplina).filter(Disciplina.miembro == old_nick).all():
-            disc.miembro = new_nick
-        for prm in db.query(Permiso).filter(Permiso.miembro == old_nick).all():
-            prm.miembro = new_nick
+        existing_disc = db.query(Disciplina).filter(Disciplina.miembro.ilike(new_nick)).first()
+        old_discs = db.query(Disciplina).filter(Disciplina.miembro.ilike(old_nick)).all()
+        for disc in old_discs:
+            if existing_disc and disc is not existing_disc:
+                db.delete(disc)
+            else:
+                disc.miembro = new_nick
+        existing_perm = db.query(Permiso).filter(Permiso.miembro.ilike(new_nick)).first()
+        old_perms = db.query(Permiso).filter(Permiso.miembro.ilike(old_nick)).all()
+        for prm in old_perms:
+            if existing_perm and prm is not existing_perm:
+                db.delete(prm)
+            else:
+                prm.miembro = new_nick
 
+        db.flush()
     ensure_member_records(db, new_nick)
     log_audit(db, actor, "Miembros", "Editar", f"Actualizado {new_rango} {new_nick} (antes: {old_nick})")
     db.commit()
@@ -961,11 +1067,13 @@ def set_permission(payload: PermissionIn, db: Session = Depends(get_db)):
 
 
 @app.post("/api/repair")
-def repair_system(db: Session = Depends(get_db)):
+def repair_system(payload: RepairIn, db: Session = Depends(get_db)):
+    actor = assert_admin_actor(db, payload.actor_str(), "Herramientas", "Reparar sistema")
     get_active_map(db, create_if_missing=True)
     members = db.query(Miembro).filter(Miembro.activo.is_(True)).all()
     for m in members:
         ensure_member_records(db, m.nombre)
+    log_audit(db, actor, "Herramientas", "Reparar", "Verificación e inicialización de datos")
     db.commit()
     return {"ok": True, "data": []}
 

@@ -59,9 +59,59 @@ function modal(title, body, onOk, { okText = 'Guardar', another } = {}) {
     return f;
 }
 
+let activeConfirmResolve = null;
+
+function confirmDialog(title, message, {
+    confirmText = 'Confirmar',
+    cancelText = 'Cancelar',
+    danger = false
+} = {}) {
+    return new Promise(resolve => {
+        if (!$('#md') || !$('#ov')) {
+            resolve(false);
+            return;
+        }
+        closeNav();
+        const md = $('#md');
+        activeConfirmResolve = resolve;
+        dialogReturnFocus = document.activeElement;
+        md.innerHTML = `
+          <div class="confirm-dialog">
+            <div class="confirm-icon ${danger ? 'danger' : ''}" aria-hidden="true">${danger ? '!' : '?'}</div>
+            <div class="confirm-copy">
+              <h3 id="modal-title">${esc(title)}</h3>
+              <p>${esc(message).replace(/\n/g, '<br>')}</p>
+            </div>
+          </div>
+          <div class="acts confirm-actions">
+            <button type="button" class="btn g" data-confirm-cancel>${esc(cancelText)}</button>
+            <button type="button" class="btn ${danger ? 'r' : ''}" data-confirm-ok>${esc(confirmText)}</button>
+          </div>`;
+        $('#ov').style.display = 'flex';
+        $('#ov').setAttribute('aria-hidden', 'false');
+        $('#nav').inert = true;
+        $('#main').inert = true;
+
+        const finish = accepted => {
+            const resolver = activeConfirmResolve;
+            activeConfirmResolve = null;
+            close_();
+            if (resolver) resolver(Boolean(accepted));
+        };
+        md.querySelector('[data-confirm-cancel]').onclick = () => finish(false);
+        md.querySelector('[data-confirm-ok]').onclick = () => finish(true);
+        md.querySelector('[data-confirm-ok]').focus();
+    });
+}
+
 const close_ = () => {
     const ov = $('#ov');
     if (ov.getAttribute('aria-hidden') !== 'false') return;
+    if (activeConfirmResolve) {
+        const resolver = activeConfirmResolve;
+        activeConfirmResolve = null;
+        resolver(false);
+    }
     ov.style.display = 'none';
     ov.setAttribute('aria-hidden', 'true');
     $('#nav').inert = false;
@@ -363,14 +413,20 @@ function permForm(x) {
     );
 }
 
-function mapForm() {
+function mapForm(m) {
+    const editing = !!m;
     modal(
-        'Iniciar un nuevo mapa',
+        editing ? 'Editar mapa' : 'Iniciar un nuevo mapa',
         `
       <label>Nombre del mapa</label>
-      <input name="nombre" required value="Mapa ${D.mapas.length + 1}" placeholder="Ej.: Mapa de invierno">
-      <p class="help-text">Los contadores del resumen empezarán desde cero. El historial de mapas anteriores se conservará.</p>`,
-        d => act('newMap', d),
-        { okText: 'Iniciar mapa' }
+      <input name="nombre" required value="${esc(editing ? m.nombre : `Mapa ${D.mapas.length + 1}`)}" placeholder="Ej.: Mapa de invierno">
+      ${editing ? `
+      <label>Fecha de inicio</label>
+      <input type="date" name="inicio" value="${esc(m.inicio || '')}">
+      <label>Estado</label>
+      <select name="estado">${opts(['Activo', 'Cerrado'], m.estado)}</select>` : ''}
+      <p class="help-text">${editing ? 'Al marcarlo Activo, los demás mapas quedarán cerrados.' : 'Los contadores del resumen empezarán desde cero. El historial de mapas anteriores se conservará.'}</p>`,
+        d => act(editing ? 'updateMap' : 'newMap', editing ? { ...d, id: m.id } : d),
+        { okText: editing ? 'Guardar cambios' : 'Iniciar mapa' }
     );
 }

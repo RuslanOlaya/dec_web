@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('decDesktop', {
     getVersion: () => ipcRenderer.invoke('app-get-version')
   },
   updater: {
+    getStatus: () => ipcRenderer.invoke('upd-state'),
     check: () => ipcRenderer.invoke('upd-check'),
     download: () => ipcRenderer.invoke('upd-download'),
     install: () => ipcRenderer.invoke('upd-install'),

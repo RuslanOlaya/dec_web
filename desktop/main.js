@@ -12,6 +12,13 @@ let backendProcess = null;
 // configuración de publicación) no molestamos al usuario; solo se informa de
 // errores cuando él mismo pulsa "Buscar actualizaciones".
 let silentCheck = true;
+let updaterState = {
+  status: "idle",
+  version: "",
+  percent: 0,
+  message: "",
+  silent: false,
+};
 
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -139,8 +146,8 @@ function createMainWindow() {
     mainWindow = null;
   });
 
-  mainWindow.loadFile(path.join(__dirname, "ui", "index.html")).catch((err) => {
-    console.error("Error al cargar ui/index.html:", err);
+  mainWindow.loadFile(path.join(__dirname, "ui", "html", "index.html")).catch((err) => {
+    console.error("Error al cargar ui/html/index.html:", err);
   });
 }
 
@@ -172,43 +179,63 @@ ipcMain.handle("win-is-max", (event) => Boolean(fromMain(event)?.isMaximized()))
 /* ---------- App / Updater ---------- */
 
 ipcMain.handle("app-get-version", () => app.getVersion());
+ipcMain.handle("upd-state", () => ({ ...updaterState }));
+
+function publishUpdaterState(status, details = {}) {
+  updaterState = {
+    ...updaterState,
+    ...details,
+    status,
+  };
+  send("upd-status", { ...updaterState });
+}
 
 function setupAutoUpdater() {
   if (isDev) return;
 
-  autoUpdater.on("checking-for-update", () => send("upd-status", { status: "checking" }));
+  autoUpdater.on("checking-for-update", () => publishUpdaterState("checking"));
   autoUpdater.on("update-available", (info) =>
-    send("upd-status", { status: "available", version: info?.version || "" })
+    publishUpdaterState("available", { version: info?.version || "", percent: 0 })
   );
   autoUpdater.on("update-not-available", (info) =>
-    send("upd-status", { status: "not-available", version: info?.version || "" })
+    publishUpdaterState("not-available", { version: info?.version || "", percent: 0 })
   );
   autoUpdater.on("download-progress", (progress) =>
-    send("upd-status", { status: "downloading", percent: Math.round(progress?.percent || 0) })
+    publishUpdaterState("downloading", {
+      percent: Math.max(0, Math.min(100, Math.round(progress?.percent || 0))),
+    })
   );
   autoUpdater.on("update-downloaded", (info) =>
-    send("upd-status", { status: "downloaded", version: info?.version || "" })
+    publishUpdaterState("downloaded", { version: info?.version || "", percent: 100 })
   );
   autoUpdater.on("error", (err) => {
     console.error("Error en autoUpdater:", err);
-    if (silentCheck) return;
-    send("upd-status", {
-      status: "error",
+    publishUpdaterState("error", {
       message: err?.message || "Error al buscar actualizaciones",
+      silent: silentCheck,
     });
   });
 
+  updaterState.silent = true;
   autoUpdater
     .checkForUpdates()
-    .catch((err) => console.error("Fallo al comprobar actualizaciones:", err))
+    .catch((err) => {
+      console.error("Fallo al comprobar actualizaciones:", err);
+      publishUpdaterState("error", {
+        message: err?.message || "No se pudo comprobar si hay actualizaciones",
+        silent: true,
+      });
+    })
     .finally(() => {
       silentCheck = false;
+      updaterState.silent = false;
     });
 }
 
 ipcMain.handle("upd-check", async () => {
   if (isDev) return { ok: false, reason: "Las actualizaciones no funcionan en modo desarrollo" };
   silentCheck = false;
+  publishUpdaterState("checking", { silent: false });
   try {
     await autoUpdater.checkForUpdates();
     return { ok: true };
@@ -220,15 +247,23 @@ ipcMain.handle("upd-check", async () => {
 ipcMain.handle("upd-download", async () => {
   if (isDev) return { ok: false, reason: "Las actualizaciones no funcionan en modo desarrollo" };
   try {
+    publishUpdaterState("downloading", { percent: 0, silent: false });
     await autoUpdater.downloadUpdate();
+    publishUpdaterState("installing", { percent: 100 });
+    autoUpdater.quitAndInstall(false, true);
     return { ok: true };
   } catch (err) {
+    publishUpdaterState("error", {
+      message: err?.message || "No se pudo descargar o instalar la actualización",
+      silent: false,
+    });
     return { ok: false, reason: err?.message || "No se pudo descargar" };
   }
 });
 
 ipcMain.handle("upd-install", () => {
   if (isDev) return { ok: false, reason: "Las actualizaciones no funcionan en modo desarrollo" };
+  publishUpdaterState("installing");
   autoUpdater.quitAndInstall(false, true);
   return { ok: true };
 });
