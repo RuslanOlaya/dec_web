@@ -8,6 +8,10 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 def _cargar_env():
     candidatos = []
+    config_dir = os.getenv("PANEL_DEC_CONFIG_DIR", "").strip()
+    if config_dir:
+        candidatos.append(Path(config_dir) / ".env")
+
     if getattr(sys, "frozen", False):
         exe_dir = Path(sys.executable).resolve().parent
         candidatos.extend([
@@ -32,7 +36,7 @@ _cargar_env()
 
 raw_url = os.getenv("DATABASE_URL", "").strip()
 if not raw_url:
-    raise RuntimeError("Falta configurar DATABASE_URL en el entorno o en backend/.env")
+    raise RuntimeError("Falta configurar DATABASE_URL en el entorno o en un archivo .env local")
 
 if raw_url.startswith("postgresql://"):
     db_url = raw_url.replace("postgresql://", "postgresql+psycopg://", 1)

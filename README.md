@@ -10,6 +10,12 @@ Sistema de gestión para División Especial Cerberus (DEC): control de miembros,
 
 No se debe guardar una contraseña real en `DATABASE_URL` dentro del código fuente.
 
+## Configuración en Windows instalado
+
+El instalador no incluye credenciales de base de datos. Antes de abrir la aplicación por primera vez, el administrador debe crear `%APPDATA%\Panel DEC\.env` (normalmente `C:\Users\<usuario>\AppData\Roaming\Panel DEC\.env`) y añadir la variable `DATABASE_URL`. Se puede partir de `backend/.env.example`, reemplazando el valor de ejemplo por la conexión de esa instalación.
+
+La configuración permanece en el perfil local del usuario y no se reemplaza al actualizar la aplicación. No publiques ni compartas ese archivo: contiene credenciales. Si ya se define `DATABASE_URL` en el entorno de Windows, esa variable tiene prioridad sobre el archivo.
+
 ## Distribución de la interfaz
 
 La interfaz Electron se organiza dentro de `desktop/ui/`:

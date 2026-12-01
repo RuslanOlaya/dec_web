@@ -1,8 +1,10 @@
 const { app, BrowserWindow, Menu, ipcMain, shell } = require("electron");
+const path = require("path");
+app.setPath("userData", path.join(app.getPath("appData"), "Panel DEC"));
+
 const { autoUpdater } = require("electron-updater");
 const { spawn } = require("child_process");
 const http = require("http");
-const path = require("path");
 
 const isDev = !app.isPackaged;
 let mainWindow = null;
@@ -64,12 +66,11 @@ function startBackend() {
   const exePath = getBackendExecutable();
   const exeDir = path.dirname(exePath);
 
-  // Si quieres fijar la URL de tu base de datos en la nube directamente aquí,
-  // reemplaza el fallback por tu cadena real o pásala desde el entorno del SO.
   const backendEnv = {
     ...process.env,
     PANEL_DEC_HOST: process.env.PANEL_DEC_HOST || "127.0.0.1",
     PANEL_DEC_PORT: process.env.PANEL_DEC_PORT || "8000",
+    PANEL_DEC_CONFIG_DIR: app.getPath("userData"),
     ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
   };
 
